@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>고급 QR 코드 생성기</title>
+    <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-wrap: wrap; /* 여러 컨테이너를 위한 줄 바꿈 */
+            justify-content: flex-start; /* 왼쪽 상단부터 배치 */
+            align-items: flex-start;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #f4f4f9;
+            padding: 20px; /* 전체 여백 추가 */
+            position: relative; /* 자식 요소의 absolute positioning 기준 */
+        }
+
+        /* 새로운 창 띄우기 버튼 스타일 */
+        #addWindowButtonContainer {
+            position: fixed; /* 화면 상단에 고정 */
+            top: 20px;
+            right: 20px;
+            z-index: 1000; /* 다른 요소들 위에 표시 */
+        }
+
+        #addWindowButton {
+            padding: 10px 15px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background-color 0.3s, transform 0.1s;
+        }
+
+        #addWindowButton:hover {
+            background-color: #218838;
+        }
+        #addWindowButton:active {
+            transform: scale(0.98);
+        }
+        #addWindowButton:disabled {
+            background-color: #6c757d;
+            cursor: not-allowed;
+        }
+
+        /* 각 QR 코드 생성기 컨테이너 스타일 */
+        .container {
+            background: #ffffff;
+            padding: 20px; /* 내부 패딩 줄임 */
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1);
+            text-align: center;
+            width: 350px; /* 컨테이너 너비 고정 */
+            margin: 15px; /* 컨테이너 간 간격 */
+            position: absolute; /* 드래그 가능하도록 absolute */
+            cursor: grab; /* 드래그 가능한 커서 */
+            z-index: 1; /* 기본 z-index */
+            box-sizing: border-box; /* 패딩, 보더 포함 너비 계산 */
+            left: 20px; /* 초기 위치 */
+            top: 80px; /* 초기 위치, 버튼과 겹치지 않게 */
+            display: flex;
+            flex-direction: column;
+            gap: 15px; /* 요소 간 간격 */
+        }
+
+        .container.dragging {
+            cursor: grabbing; /* 드래그 중 커서 */
+            z-index: 10; /* 드래그 중인 요소를 위로 */
+        }
+
+        .container h1 {
+            color: #333;
+            margin-top: 0;
+            margin-bottom: 10px;
+            font-size: 1.4em;
+        }
+
+        .container input[type="text"] {
+            width: calc(100% - 20px);
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 0.9em;
+            transition: border-color 0.3s;
+        }
+
+        .container input[type="text"]:focus {
+            border-color: #007bff;
+            outline: none;
+        }
+
+        .container button {
+            width: 100%;
+            padding: 10px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background-color 0.3s, transform 0.1s;
+        }
+
+        .container button:hover {
+            background-color: #0056b3;
+        }
+        
+        .container button:active {
+            transform: scale(0.98);
+        }
+
+        .container #qrcode-container {
+            margin-top: 15px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 200px; /* QR 코드가 들어갈 공간 확보 */
+            flex-grow: 1; /* 남은 공간 채우기 */
+        }
+        
+        .container #qrcode-message {
+            color: #999;
+            font-style: italic;
+            font-size: 0.9em;
+        }
+
+        /* 다운로드 버튼 */
+        .download-button {
+            margin-top: 10px;
+            background-color: #17a2b8; /* 다른 색상으로 구분 */
+        }
+        .download-button:hover {
+            background-color: #138496;
+        }
+    </style>
+</head>
+<body>
+    <div id="addWindowButtonContainer">
+        <button id="addWindowButton" onclick="addNewQRCodeGenerator()">➕ 새로운 창 띄우기</button>
+    </div>
+
+    <div class="container" id="qrGen_1" style="top: 80px; left: 20px;">
+        <h1>✨ QR 코드 생성기 #1</h1>
+        <input type="text" class="dataInput" placeholder="여기에 QR 코드로 만들 텍스트나 URL을 입력하세요." value="https://google.com">
+        <button class="generateButton">QR 코드 생성</button>
+        
+        <div class="qrcode-display-container">
+            <p class="qrcode-message">텍스트를 입력하고 'QR 코드 생성' 버튼을 누르세요.</p>
+            <div class="qrcode"></div>
+        </div>
+        <button class="download-button" style="display:none;">🖼️ 이미지로 다운로드</button>
+    </div>
+
+    <script>
+        // 현재 생성된 QR 코드 생성기의 수
+        let generatorCount = 1;
+        // 최대 생성 가능 개수
+        const MAX_GENERATORS = 5;
+        // z-index 관리 (드래그 시 최상단으로 올리기 위함)
+        let highestZIndex = 1;
+
+        // 드래그 관련 변수
+        let activeDraggable = null;
+        let initialX, initialY, currentX, currentY, xOffset = 0, yOffset = 0;
+
+        // 템플릿 HTML (새로운 생성기를 만들 때 사용)
+        const generatorTemplate = `
+            <h1>✨ QR 코드 생성기 #{count}</h1>
+            <input type="text" class="dataInput" placeholder="여기에 QR 코드로 만들 텍스트나 URL을 입력하세요." value="https://example.com">
+            <button class="generateButton">QR 코드 생성</button>
+            <div class="qrcode-display-container">
+                <p class="qrcode-message">텍스트를 입력하고 'QR 코드 생성' 버튼을 누르세요.</p>
+                <div class="qrcode"></div>
+            </div>
+            <button class="download-button" style="display:none;">🖼️ 이미지로 다운로드</button>
+        `;
+
+        /**
+         * 새로운 QR 코드 생성기 컨테이너를 추가합니다.
+         */
+        function addNewQRCodeGenerator() {
+            if (generatorCount >= MAX_GENERATORS) {
+                alert(`QR 코드 생성기는 최대 ${MAX_GENERATORS}개까지만 만들 수 있습니다.`);
+                document.getElementById('addWindowButton').disabled = true; // 버튼 비활성화
+                return;
+            }
+
+            generatorCount++;
+            
+            const newContainer = document.createElement('div');
+            newContainer.className = 'container';
+            newContainer.id = `qrGen_${generatorCount}`;
+            newContainer.innerHTML = generatorTemplate.replace('{count}', generatorCount);
+
+            // 새로운 컨테이너의 초기 위치를 무작위로 설정하여 겹치지 않게
+            const viewportWidth = window.innerWidth;
+            const viewportHeight = window.innerHeight;
+            const containerWidth = 350; // .container 너비
+            const containerHeight = 450; // 대략적인 .container 높이
+
+            const randomX = Math.random() * (viewportWidth - containerWidth - 40) + 20; // 20px 여백
+            const randomY = Math.random() * (viewportHeight - containerHeight - 40) + 80; // 상단 버튼과 겹치지 않게
+
+            newContainer.style.left = `${randomX}px`;
+            newContainer.style.top = `${randomY}px`;
+
+            document.body.appendChild(newContainer);
+            
+            // 새로 추가된 컨테이너에 이벤트 리스너 할당
+            assignEventListeners(newContainer);
+
+            // 새로 추가된 컨테이너의 QR 코드 바로 생성 (선택 사항)
+            generateQRCode(newContainer);
+
+            // 최대 개수에 도달하면 버튼 비활성화
+            if (generatorCount >= MAX_GENERATORS) {
+                document.getElementById('addWindowButton').disabled = true;
+            }
+        }
+
+        /**
+         * 주어진 컨테이너에 드래그, QR 코드 생성 및 다운로드 이벤트를 할당합니다.
+         * @param {HTMLElement} container - 이벤트를 할당할 QR 코드 생성기 컨테이너 요소
+         */
+        function assignEventListeners(container) {
+            const dataInput = container.querySelector('.dataInput');
+            const generateButton = container.querySelector('.generateButton');
+            const downloadButton = container.querySelector('.download-button');
+            const qrcodeDiv = container.querySelector('.qrcode');
+            
+            // QR 코드 생성 버튼 이벤트
+            generateButton.addEventListener('click', () => generateQRCode(container));
+            // 입력 필드에서 Enter 키 눌렀을 때 QR 코드 생성
+            dataInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    generateQRCode(container);
+                }
+            });
+
+            // 드래그 기능 이벤트 리스너
+            container.addEventListener('mousedown', dragStart);
+
+            // 다운로드 버튼 이벤트 (초기에는 숨김)
+            downloadButton.addEventListener('click', () => downloadQRCode(container));
+
+            // 초기 QR 코드 생성
+            generateQRCode(container);
+        }
+
+        /**
+         * QR 코드를 생성하거나 업데이트합니다.
+         * @param {HTMLElement} container - 현재 QR 코드를 생성할 컨테이너 요소
+         */
+        function generateQRCode(container) {
+            const dataInput = container.querySelector('.dataInput');
+            const qrcodeDiv = container.querySelector('.qrcode');
+            const messageP = container.querySelector('.qrcode-message');
+            const downloadButton = container.querySelector('.download-button');
+
+            const data = dataInput.value.trim();
+
+            if (!data) {
+                messageP.style.display = 'block';
+                messageP.textContent = "QR 코드로 만들 텍스트나 URL을 입력해주세요.";
+                qrcodeDiv.innerHTML = '';
+                downloadButton.style.display = 'none';
+                return;
+            }
+
+            messageP.style.display = 'none';
+            qrcodeDiv.innerHTML = ''; // 기존 QR 코드 초기화
+
+            // qrcode.js 인스턴스 생성
+            // 각 컨테이너는 고유한 qrcode 인스턴스를 가져야 하므로, qrcodeDiv에 직접 연결
+            new QRCode(qrcodeDiv, {
+                text: data,
+                width: 256,
+                height: 256,
+                colorDark: "#000000",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.H 
+            });
+
+            // QR 코드가 생성되면 다운로드 버튼 표시
+            downloadButton.style.display = 'block';
+        }
+
+        /**
+         * 생성된 QR 코드를 이미지 파일로 다운로드합니다.
+         * @param {HTMLElement} container - 다운로드할 QR 코드를 포함하는 컨테이너 요소
+         */
+        function downloadQRCode(container) {
+            const qrcodeDiv = container.querySelector('.qrcode');
+            const imgElement = qrcodeDiv.querySelector('img') || qrcodeDiv.querySelector('canvas');
+            
+            if (!imgElement) {
+                alert("다운로드할 QR 코드가 없습니다.");
+                return;
+            }
+
+            let imageUrl;
+            let filename = `qrcode_${container.id}.png`;
+
+            if (imgElement.tagName === 'IMG') {
+                // qrcode.js가 SVG를 생성하는 경우 (최신 버전에서 가능)
+                imageUrl = imgElement.src;
+            } else if (imgElement.tagName === 'CANVAS') {
+                // qrcode.js가 Canvas를 생성하는 경우
+                imageUrl = imgElement.toDataURL("image/png");
+            } else {
+                alert("QR 코드 이미지를 찾을 수 없습니다.");
+                return;
+            }
+
+            // 다운로드 링크 생성
+            const a = document.createElement('a');
+            a.href = imageUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        // --- 드래그 기능 구현 ---
+
+        function dragStart(e) {
+            // 버튼 클릭 시 드래그 방지
+            if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') {
+                return;
+            }
+
+            activeDraggable = e.currentTarget; // 현재 드래그하는 컨테이너
+            activeDraggable.classList.add('dragging');
+
+            // z-index 최상단으로 올리기
+            highestZIndex++;
+            activeDraggable.style.zIndex = highestZIndex;
+
+            initialX = e.clientX - xOffset;
+            initialY = e.clientY - yOffset;
+
+            // 컨테이너의 현재 위치를 기준으로 오프셋 계산
+            const rect = activeDraggable.getBoundingClientRect();
+            xOffset = e.clientX - rect.left;
+            yOffset = e.clientY - rect.top;
+            
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', dragEnd);
+        }
+
+        function drag(e) {
+            if (activeDraggable) {
+                e.preventDefault(); // 기본 드래그 동작 방지
+
+                currentX = e.clientX - xOffset;
+                currentY = e.clientY - yOffset;
+
+                // 화면 밖으로 나가지 않도록 경계 설정
+                const parentRect = document.body.getBoundingClientRect();
+                const elementRect = activeDraggable.getBoundingClientRect();
+
+                // X축 경계
+                let newX = currentX;
+                if (newX < 0) newX = 0; // 왼쪽 경계
+                if (newX + elementRect.width > parentRect.width) newX = parentRect.width - elementRect.width; // 오른쪽 경계
+
+                // Y축 경계
+                let newY = currentY;
+                if (newY < 0) newY = 0; // 상단 경계
+                if (newY + elementRect.height > parentRect.height) newY = parentRect.height - elementRect.height; // 하단 경계
+
+
+                activeDraggable.style.left = `${newX}px`;
+                activeDraggable.style.top = `${newY}px`;
+            }
+        }
+
+        function dragEnd() {
+            if (activeDraggable) {
+                activeDraggable.classList.remove('dragging');
+                activeDraggable = null;
+                document.removeEventListener('mousemove', drag);
+                document.removeEventListener('mouseup', dragEnd);
+            }
+        }
+
+        // 페이지 로드 시 초기 QR 코드 생성기 이벤트 할당
+        window.onload = function() {
+            // 초기 생성기 (id="qrGen_1")에 이벤트 할당
+            assignEventListeners(document.getElementById('qrGen_1'));
+        };
+
+    </script>
+</body>
+</html>
